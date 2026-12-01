@@ -64,8 +64,8 @@
 \draw[arr] (c) -- (p);
 \draw[arr] (p) -- (sb);
 \draw[arr] (sb) -- (g);
-\draw[arr, draw=testE] (fs.south) -- (fs.south |- g.north);
-\draw[arr, draw=testE] (rag.south) -- (rag.south |- g.north);
+\draw[arr, draw=testE] (fs.south) -- ++(0,-0.75) -| ($(g.north west)!0.25!(g.north east)$);
+\draw[arr, draw=testE] (rag.south) -- ++(0,-0.75) -| ($(g.north west)!0.75!(g.north east)$);
 \draw[arr] (g) -- (r);
 \draw[arr] (r) -- node[above, font=\footnotesize]{renders} (l);
 \draw[arr] (l) -- (n);
