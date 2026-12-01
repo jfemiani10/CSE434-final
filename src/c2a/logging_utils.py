@@ -41,6 +41,7 @@ class AttemptRecord:
     scene_title: str = ""
     model_version: str | None = None  # provider-reported model that served the call
     retrieved: list | None = None     # RAG chunk names put in the prompt (rag conditions)
+    layout_measured: bool = False     # layout probe ran (layout_defects is real, not just empty)
 
 
 class JsonlLogger:

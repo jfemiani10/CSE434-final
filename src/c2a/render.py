@@ -6,6 +6,7 @@ generated code can't take the pipeline down with it.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -27,13 +28,25 @@ class RenderResult:
     error_msg: str | None    # the single most useful line, e.g. "AttributeError: ..."
     stderr_tail: str         # last lines of output, for the repair prompt and debugging
     render_s: float
+    layout_defects: list | None = None  # from the layout probe (None = not measured)
 
 
 def render_scene(code_path: Path, scene_name: str, media_dir: Path,
-                 timeout_s: int = RENDER_TIMEOUT_S, quality: str = "-ql") -> RenderResult:
-    """Run `python -m manim <quality> code_path scene_name` and report what happened."""
-    cmd = [sys.executable, "-m", "manim", quality, "--media_dir", str(media_dir),
-           "--disable_caching", str(code_path), scene_name]
+                 timeout_s: int = RENDER_TIMEOUT_S, quality: str = "-ql",
+                 measure_layout: bool = False) -> RenderResult:
+    """Run `python -m manim <quality> code_path scene_name` and report what happened.
+
+    With measure_layout, the same render goes through c2a.layout_probe, which also
+    records overlapping text / off-frame objects (see layout.py). The video is identical.
+    """
+    manim_args = [quality, "--media_dir", str(media_dir), "--disable_caching", str(code_path), scene_name]
+    sidecar = media_dir / f"{scene_name}_layout.json"
+    if measure_layout:
+        media_dir.mkdir(parents=True, exist_ok=True)
+        sidecar.unlink(missing_ok=True)
+        cmd = [sys.executable, "-m", "c2a.layout_probe", str(sidecar), "--", *manim_args]
+    else:
+        cmd = [sys.executable, "-m", "manim", *manim_args]
     # Wide COLUMNS stops Manim's rich tracebacks from wrapping (and truncating) error lines.
     env = {**os.environ, "COLUMNS": "400"}
     t0 = time.time()
@@ -55,7 +68,10 @@ def render_scene(code_path: Path, scene_name: str, media_dir: Path,
         # so check the file name, not just the return code.
         videos = [p for p in media_dir.rglob(f"{scene_name}.mp4") if p.stat().st_mtime >= t0 - 1]
         if videos:
-            return RenderResult(True, str(videos[0]), None, None, "", elapsed)
+            defects = None
+            if measure_layout and sidecar.exists():
+                defects = json.loads(sidecar.read_text())["defects"]
+            return RenderResult(True, str(videos[0]), None, None, "", elapsed, defects)
         if re.search(rf"Rendered (?!{re.escape(scene_name)}\b)\w+", output):
             msg = f"Scene class '{scene_name}' not found; Manim rendered a different class"
         else:
