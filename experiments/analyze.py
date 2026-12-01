@@ -25,19 +25,43 @@ KEYS = ["run_id", "condition", "model", "concept_id", "tier", "scene_idx"]
 
 
 def scene_table(attempts: pd.DataFrame) -> pd.DataFrame:
-    r = attempts[attempts["phase"] == "render"].sort_values("attempt")
-    g = r.groupby(KEYS, sort=False)
-    scenes = g.agg(
+    """One row per scene. Render metrics come from render-phase attempts; layout
+    metrics from the final *successful* attempt, which may be a layout repair."""
+    a = attempts.sort_values("attempt")
+    r = a[a["phase"] == "render"]
+    scenes = r.groupby(KEYS, sort=False).agg(
         attempts=("attempt", "max"),
         success=("success", "last"),
         first_try=("success", "first"),
         final_error=("error_type", "last"),
-        prompt_tokens=("prompt_tokens", "sum"),
-        completion_tokens=("completion_tokens", "sum"),
-        thinking_tokens=("thinking_tokens", "sum"),
-        llm_latency_s=("latency_s", "sum"),
     ).reset_index()
     scenes["repairs"] = scenes["attempts"] - 1
+    cost = a.groupby(KEYS)[["prompt_tokens", "completion_tokens", "thinking_tokens", "latency_s"]].sum()
+    cost = cost.rename(columns={"latency_s": "llm_latency_s"}).reset_index()
+    scenes = scenes.merge(cost, on=KEYS, how="left")
+    lay = a[a["phase"] == "layout"].groupby(KEYS).size().rename("layout_repairs").reset_index()
+    scenes = scenes.merge(lay, on=KEYS, how="left").fillna({"layout_repairs": 0})
+
+    # Layout defects of the final video. Runs logged before the probe existed have no
+    # `layout_measured`; analyze() fills those from measure_layout.py's CSV if present.
+    final_ok = a[a["success"]].drop_duplicates(KEYS, keep="last")
+    measured = final_ok.get("layout_measured", pd.Series(False, index=final_ok.index)).fillna(False).astype(bool)
+    final_ok = final_ok.assign(n_layout_defects=[len(d) if m else None for d, m in
+                                                 zip(final_ok["layout_defects"], measured)])
+    scenes = scenes.merge(final_ok[KEYS + ["n_layout_defects"]], on=KEYS, how="left")
+    return scenes
+
+
+def backfill_layout(scenes: pd.DataFrame) -> pd.DataFrame:
+    """Fill n_layout_defects for old runs from results/tables/<run_id>_layout.csv."""
+    for rid in scenes["run_id"].unique():
+        f = TABLES_DIR / f"{rid}_layout.csv"
+        if not f.exists():
+            continue
+        m = pd.read_csv(f)[["condition", "concept_id", "scene_idx", "n_defects"]]
+        idx = scenes["run_id"] == rid
+        merged = scenes[idx].merge(m, on=["condition", "concept_id", "scene_idx"], how="left")
+        scenes.loc[idx, "n_layout_defects"] = merged["n_layout_defects"].fillna(merged["n_defects"]).to_numpy()
     return scenes
 
 
@@ -92,6 +116,10 @@ def summarize(scenes: pd.DataFrame, by: list[str]) -> pd.DataFrame:
         "tokens_per_scene": g.apply(lambda d: (d.prompt_tokens + d.completion_tokens + d.thinking_tokens).mean(),
                                     include_groups=False),
     })
+    # Layout-defect rate: fraction of *rendered* scenes whose final video has >=1 defect.
+    rendered = scenes[scenes["success"] & scenes["n_layout_defects"].notna()]
+    out["layout_defect_rate"] = rendered.groupby(by)["n_layout_defects"].apply(lambda s: (s > 0).mean())
+    out["avg_layout_repairs"] = g["layout_repairs"].mean()
     if "correctness" in scenes:
         out["human_correctness"] = g["correctness"].mean()
         out["human_clarity"] = g["clarity"].mean()
@@ -169,7 +197,7 @@ def main() -> None:
     if attempts.empty:
         print("No log rows found.")
         return
-    scenes = scene_table(attempts)
+    scenes = backfill_layout(scene_table(attempts))
     scenes, rat = attach_ratings(scenes, sorted(attempts["run_id"].unique()))
     overall = summarize(scenes, ["condition", "model"])
     by_tier = summarize(scenes, ["condition", "model", "tier"])

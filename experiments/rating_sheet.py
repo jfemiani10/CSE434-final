@@ -33,11 +33,13 @@ RATINGS_DIR = ROOT / "results" / "ratings"
 
 
 def final_attempts(rows: list[dict]) -> dict[tuple, dict]:
-    """(condition, concept, scene) -> last render attempt."""
+    """(condition, concept, scene) -> the attempt whose video is final: the last
+    successful one (a layout repair counts), else the last attempt (failed scene)."""
     last: dict[tuple, dict] = {}
     for r in sorted(rows, key=lambda r: r["attempt"]):
-        if r["phase"] == "render":
-            last[(r["condition"], r["concept_id"], r["scene_idx"])] = r
+        key = (r["condition"], r["concept_id"], r["scene_idx"])
+        if r["success"] or key not in last or not last[key]["success"]:
+            last[key] = r
     return last
 
 
