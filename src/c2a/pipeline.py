@@ -15,13 +15,13 @@ from datetime import datetime
 from pathlib import Path
 
 from c2a.codegen import generate_scene_code
-from c2a.config import (CONDITIONS, IMPLEMENTED_CONDITIONS, LOGS_DIR, MODELS, OUTPUTS_DIR,
+from c2a.config import (MAX_LAYOUT_REPAIRS, CONDITIONS, IMPLEMENTED_CONDITIONS, LOGS_DIR, MODELS, OUTPUTS_DIR,
                         RENDER_QUALITY, ROOT)
 from c2a.llm import LLM
 from c2a.logging_utils import AttemptRecord, JsonlLogger
 from c2a.planner import get_concept, get_storyboard
 from c2a.render import render_scene
-from c2a.repair import repair_scene_code
+from c2a.repair import layout_repair_scene_code, repair_scene_code
 
 
 @dataclass
@@ -77,6 +77,20 @@ def run_concept(concept_id: str, condition_key: str, model_key: str, run_id: str
                                      condition_key, model_key, sb.scenes[scene_idx - 1].title)
             if result.success:
                 break
+        # Layout repair (rag_repair_layout): only for code that renders and has defects.
+        # A fix that breaks rendering is discarded and the last good version is kept.
+        layout_tries = 0
+        while (condition.layout_repair and result.success and result.layout_defects
+               and layout_tries < MAX_LAYOUT_REPAIRS):
+            layout_tries += 1
+            attempt += 1
+            new_gen = layout_repair_scene_code(llm, gen, result.layout_defects, scene_idx)
+            new_result = _render_and_log(new_gen, attempt, scene_idx, out_dir, logger, run_id, concept,
+                                         condition_key, model_key, sb.scenes[scene_idx - 1].title,
+                                         phase="layout")
+            if not new_result.success:
+                break
+            gen, result = new_gen, new_result
         outcome.scenes.append(SceneOutcome(scene_idx, result.success, attempt,
                                            result.error_type, result.video_path))
 
@@ -88,7 +102,7 @@ def run_concept(concept_id: str, condition_key: str, model_key: str, run_id: str
 
 def _render_and_log(gen, attempt: int, scene_idx: int, out_dir: Path, logger: JsonlLogger,
                     run_id: str, concept: dict, condition_key: str, model_key: str,
-                    scene_title: str):
+                    scene_title: str, phase: str = "render"):
     """Save the attempt's files, render it, and write one log line."""
     stem = out_dir / f"scene_{scene_idx}_attempt_{attempt}"
     code_path = stem.with_suffix(".py")
@@ -96,15 +110,18 @@ def _render_and_log(gen, attempt: int, scene_idx: int, out_dir: Path, logger: Js
     stem.with_suffix(".prompt.md").write_text(f"# SYSTEM\n\n{gen.system}\n\n# PROMPT\n\n{gen.sent_prompt}\n")
     stem.with_suffix(".raw.md").write_text(gen.response.text)
 
-    result = render_scene(code_path, gen.class_name, out_dir / "media" / stem.name, quality=RENDER_QUALITY)
+    # Every render is measured for layout defects (same video), so every condition gets a layout-defect rate.
+    result = render_scene(code_path, gen.class_name, out_dir / "media" / stem.name, quality=RENDER_QUALITY,
+                          measure_layout=True)
     if not result.success:
         stem.with_suffix(".stderr.txt").write_text(result.stderr_tail)
 
     r = gen.response
     logger.log(AttemptRecord(
         run_id=run_id, concept_id=concept["id"], tier=concept["tier"], condition=condition_key,
-        model=r.model_id, scene_idx=scene_idx, attempt=attempt, phase="render",
+        model=r.model_id, scene_idx=scene_idx, attempt=attempt, phase=phase,
         success=result.success, error_type=result.error_type, error_msg=result.error_msg,
+        layout_defects=result.layout_defects or [], layout_measured=result.layout_defects is not None,
         prompt_tokens=r.prompt_tokens, completion_tokens=r.completion_tokens,
         latency_s=round(r.latency_s, 2), code_path=_rel(code_path),
         model_key=model_key, thinking_tokens=r.thinking_tokens, llm_cached=r.cached,
