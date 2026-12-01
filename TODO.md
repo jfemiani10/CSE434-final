@@ -51,14 +51,15 @@ Phases follow the build order: one phase per ablation layer, each ending with a 
 - [x] [J] Check: a scene that crashes zero-shot gets fixed by repair
 
 ## Phase 3 — + Few-shot (`few_shot`)
-- [ ] [K] Curate 3–5 example scenes into `data/fewshot/` (short, modern ManimCE; cover Axes/graphs, MathTex, shapes+arrows, transforms)
-- [ ] [K] Inject examples into the codegen prompt when the condition says so
-- [ ] [K] Check: few-shot output uses the modern API on a few scenes
+- [x] [J] Curate 4 example scenes into `data/fewshot/` from the official v0.22.1 gallery (animated only): ArgMinExample (axes + ValueTracker), MovingFrameBox (MathTex + transforms), PointMovingOnShapes (shapes + paths), MovingAngle (lines/angles + updaters). All render on our version
+- [x] [J] Inject examples into the codegen prompt when the condition says so (sections go *before* the unchanged zero-shot task, so zero-shot's cache stays valid)
+- [ ] [J] Check: run `few_shot` on 1–2 concepts and read the code (blocked 2026-12-01: Gemini returned 503 "high demand"; retry later)
 
 ## Phase 4 — + RAG (`rag`, `rag_repair`)
-- [ ] [K] Download ManimCE docs + example gallery into `data/manim_docs/` (record version + license: MIT)
-- [ ] [K] `rag.py`: chunk docs, embed (e.g. `all-MiniLM-L6-v2`), FAISS/Chroma index; retrieve top-k by scene description; inject into prompt
-- [ ] [K] Check retrieval quality on a handful of scenes (does it pull the right classes, like `Axes.plot` for graphs?)
+- [x] [J] Corpus (`scripts/build_manim_corpus.py`): docstrings of the installed manim's user-facing API (mobject/animation/scene modules) + the v0.22.1 example gallery (MIT, `data/manim_docs/raw/`) → 878 chunks in `data/manim_docs/corpus.jsonl`
+- [x] [J] `rag.py`: all-MiniLM-L6-v2 via fastembed (ONNX, no PyTorch), numpy cosine (FAISS unnecessary at 878 chunks), index cached in `data/manim_docs/index/`; top-6 chunks, ≤7000 chars, query = concept + scene title + visual
+- [x] [J] Check retrieval quality: derivative scenes retrieve `get_secant_slope_group`, `TangentLine`, `always_redraw` (exactly what zero-shot hallucinated around); matrix → `Matrix` methods; Pythagorean → `Square`/`Polygon`. Weak: recursion ("call stack" has no close API match)
+- [ ] [J] Live check of `rag` / `rag_repair` on 1–2 concepts (blocked by the same Gemini 503)
 
 ## Phase 5 — + Layout repair (`rag_repair_layout`)
 - [ ] [J] `layout.py`: instrumented scene base / patched `play`+`wait` → bbox snapshots → JSON sidecar

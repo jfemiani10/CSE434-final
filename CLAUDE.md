@@ -86,8 +86,10 @@ All metrics are computed per scene, then aggregated by condition × model × tie
   - `structural`: matrix multiplication, binary search
   - `abstract`: recursion, Big-O notation
   - Schema: `{"id": "binary_search", "name": "Binary search", "tier": "structural", "description": "one-sentence prompt"}`
-- `data/fewshot/`: curated example scenes (`.py`), from Manim Community docs/examples.
-- `data/manim_docs/`: the RAG corpus (ManimCE docs + example gallery), chunked and indexed.
+- `data/fewshot/`: 4 animated example scenes from the official v0.22.1 gallery (ArgMinExample, MovingFrameBox, PointMovingOnShapes, MovingAngle). Same examples for every scene. Regenerate with `python scripts/build_manim_corpus.py`.
+- `data/manim_docs/`: the RAG corpus. `raw/` holds the v0.22.1 `examples.rst` + MIT LICENSE; `corpus.jsonl` (committed) = 878 chunks: gallery examples, docstrings of the installed manim's user-facing API (`manim.mobject`, `manim.animation`, `manim.scene` only; utils/camera/renderer internals crowd out useful hits), and constants (colors, directions, rate functions). `index/` (gitignored) caches the embeddings.
+
+**How few-shot and RAG enter the prompt:** `codegen.build_prompt` puts the few-shot examples and/or retrieved docs as sections **before** the zero-shot task text, which stays byte-identical. So the only difference between conditions is the added context, and zero-shot's cached responses stay valid. Retrieved chunk names are logged per attempt (`retrieved`). Retrieval: all-MiniLM-L6-v2 via fastembed, cosine top-6, ≤7000 chars, query = concept name + scene title + visual description.
 
 ## Repo layout (target)
 
@@ -232,4 +234,6 @@ Instrument the scene rather than analyzing pixels:
 - Manim **exits 0 even when the requested Scene class doesn't exist**: it renders whatever class it finds. `render.py` therefore checks that `<SceneName>.mp4` was written by this render, not just the return code.
 - `Mobject.__getattr__` fabricates any `get_*` method, so hallucinated calls like `Axes.get_graph(f)` fail as a **TypeError** ("getter() takes 1 positional argument"), not an AttributeError. The classifier maps this to `hallucinated_api`.
 - Rich tracebacks wrap at terminal width and truncate error messages. `render.py` sets `COLUMNS=400` for the subprocess.
+- **Dependency trap:** `fastembed` pulls a new `huggingface-hub` that needs `click>=8.4`, but `gTTS` needs `click<8.2`. `requirements.txt` pins `huggingface-hub==0.36.2` and `click==8.1.8`; run `pip check` after adding packages.
+- Gemini returns **503 "high demand"** at busy times. The client retries with backoff, but long outages fail the job. Rerun later; finished calls are cached.
 - Gemini 3.x spends "thinking" tokens before answering. They count toward rate limits and are logged as `thinking_tokens`.
