@@ -161,7 +161,7 @@ def _reconstruct_prompt(a: dict) -> str | None:
         from c2a.codegen import build_prompt
         from c2a.planner import get_storyboard
         concept = get_concept(a["concept_id"])
-        prompt, system = build_prompt(concept, get_storyboard(concept), a["scene_idx"], CONDITIONS[a["condition"]])
+        prompt, system, _ = build_prompt(concept, get_storyboard(concept), a["scene_idx"], CONDITIONS[a["condition"]])
         return f"(reconstructed: this run predates saved prompts)\n\n# SYSTEM\n\n{system}\n\n# PROMPT\n\n{prompt}"
     except Exception:  # noqa: BLE001
         return None

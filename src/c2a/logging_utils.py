@@ -40,6 +40,7 @@ class AttemptRecord:
     video_path: str | None = None
     scene_title: str = ""
     model_version: str | None = None  # provider-reported model that served the call
+    retrieved: list | None = None     # RAG chunk names put in the prompt (rag conditions)
 
 
 class JsonlLogger:

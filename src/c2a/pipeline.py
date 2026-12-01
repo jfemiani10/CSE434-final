@@ -110,7 +110,7 @@ def _render_and_log(gen, attempt: int, scene_idx: int, out_dir: Path, logger: Js
         model_key=model_key, thinking_tokens=r.thinking_tokens, llm_cached=r.cached,
         render_s=round(result.render_s, 2),
         video_path=_rel(Path(result.video_path)) if result.video_path else None,
-        scene_title=scene_title, model_version=r.model_version,
+        scene_title=scene_title, model_version=r.model_version, retrieved=gen.retrieved,
     ))
     return result
 

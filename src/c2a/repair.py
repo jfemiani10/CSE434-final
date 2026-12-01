@@ -30,5 +30,6 @@ def repair_scene_code(llm: LLM, prev: GeneratedCode, result: RenderResult, scene
     code, renamed_from = enforce_class_name(code, class_name)
     # Keep the *original* task prompt on the object so later repairs don't nest prompts.
     return GeneratedCode(code, class_name, resp, renamed_from,
-                         prompt=prev.prompt, system=prev.system, sent_prompt=prompt)
+                         prompt=prev.prompt, system=prev.system, sent_prompt=prompt,
+                         retrieved=prev.retrieved)
 
