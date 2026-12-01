@@ -9,7 +9,7 @@ Phases follow the build order: one phase per ablation layer, each ending with a 
 
 ---
 
-## Midterm — due TONIGHT, Fri 2026-11-13, midnight
+## Midterm — Fri 2026-11-13 (done)
 - [x] [J] Gemini quota: the last repair job was rerun on Koray's key (free tier = 20 requests/day/model). **Enable billing before the next runs.**
 - [x] [J] Finish `zero_shot` run on the 6 concepts (`--conditions zero_shot --models gemini --workers 1`): 11 of 20 scenes are cached, 9 new calls needed
 - [x] [J] Build Phase 2 (repair) and run `zero_shot_repair` on the 6 concepts
@@ -24,7 +24,7 @@ Phases follow the build order: one phase per ablation layer, each ending with a 
   - [x] Preliminary Results: table + figures + human ratings + qualitative examples (prose with frames) + **interpretation** (rubric weights it)
   - [x] Next Steps: few-shot, RAG, layout repair, voiceover, final human eval, demo
 - [x] [J] Curate sample videos for submission: commit a few to `results/gallery/` (small, -ql) or share via Drive link
-- [ ] [J] Push repo; proofread against the rubric; submit PDF + repo link + sample videos
+- [x] [J] Push repo; proofread against the rubric; submit PDF + repo link + sample videos
 
 ## Phase 0 — Setup
 - [x] [J] Create GitHub repo; commit `CLAUDE.md` + `TODO.md`
@@ -62,10 +62,12 @@ Phases follow the build order: one phase per ablation layer, each ending with a 
 - [ ] [J] Live check of `rag` / `rag_repair` on 1–2 concepts (blocked by the same Gemini 503)
 
 ## Phase 5 — + Layout repair (`rag_repair_layout`)
-- [ ] [J] `layout.py`: instrumented scene base / patched `play`+`wait` → bbox snapshots → JSON sidecar
-- [ ] [J] Overlap + off-frame detection with containment/group exclusions; tune thresholds on ~10 hand-labeled scenes
-- [ ] [J] Layout-repair loop (defects in plain language → LLM → re-render, ≤ M=2 retries)
-- [ ] [J] Layout-defect rate metric in `analyze.py`
+- [x] [J] `layout_probe.py`: patched `Scene.play` (wait calls play) → bounding boxes of every visible unit after each animation → JSON sidecar; runs inside the normal render, same video. Every render in every condition is measured
+- [x] [J] `layout.py`: off-frame + covered-text detection. Exclusions: same top-level owner (designed groups), background (Axes/NumberPlane/NumberLine), text fully inside a closed shape (label in a box). Open curves/lines/arrows use sampled path points, not their mostly-empty boxes
+- [x] [J] Tune against human clarity on the 20 rated midterm videos (`experiments/measure_layout.py midterm_2026-11-13`): flagged scenes average clarity 3.57 vs 4.12 unflagged; catches 4 of the 6 lowest-clarity videos. Misses are non-layout (wrong math V06, low contrast V02, uneven box sizes V20). Path sampling cut false alarms on curve labels (V15: 11 → 2 flags)
+- [x] [J] Layout-repair loop (defects in plain language → LLM → re-render, ≤ M=2 retries; a fix that breaks rendering is discarded, last good render kept), logged as `phase="layout"`
+- [x] [J] Layout-defect rate + avg layout repairs in `analyze.py` (old runs backfilled from `results/tables/<run>_layout.csv`). Midterm: zero_shot 21%, zero_shot_repair 35% (rescued scenes bring defects)
+- [ ] [J] Live check of `rag_repair_layout` on 1–2 concepts (blocked by the Gemini 503)
 
 ## Phase 6 — Narration + demo
 - [ ] [K] `narration.py`: convert scenes to `VoiceoverScene`, gTTS backend; sync `with self.voiceover(text=...)` blocks
@@ -73,14 +75,17 @@ Phases follow the build order: one phase per ablation layer, each ending with a 
 
 ## Phase 7 — Testing (the real experiment runs, Gemini, 6 concepts)
 Same code, same storyboards, fixed temperature/seed. Check every run with `--limit 2` first.
-- [ ] [J+K] Test `zero_shot`, `zero_shot_repair`, `few_shot`, `rag`, `rag_repair`, `rag_repair_layout`
+- [x] [J] Test `zero_shot`, `zero_shot_repair` (run `midterm_2026-11-13`: 70% → 100% render success)
+- [ ] [J] Test `few_shot`, `rag`, `rag_repair`, `rag_repair_layout` (**enable Gemini billing first**: ~60–100 calls)
 - [ ] [J+K] (If time allows) leave-one-out rows: `full_minus_rag`, `full_minus_fewshot`
 - [ ] [J+K] (Optional) repeat a few conditions with an extra model (e.g. `qwen7b`) for comparison
 - [ ] [J] Final results table: render success, avg repair iterations, layout-defect rate per condition
-- [ ] [J] Breakdown by tier (does performance drop for abstract concepts?)
-- [ ] [J] Token cost + latency per condition
-- [ ] [J+K] Human evaluation on final videos, stratified by tier, blind to condition; inter-rater agreement
-- [ ] [J+K] Success/failure gallery: thumbnails + short captions, incl. where abstract concepts break down
+- [ ] [J] Breakdown by tier (does performance drop for abstract concepts?) — done for the 2 midterm conditions; `analyze.py` prints it for any run
+- [ ] [J] Token cost + latency per condition — `analyze.py` reports tokens/scene; done for the 2 midterm conditions
+- [x] [J+K] Human evaluation for the 2 midterm conditions (blind, both raters, agreement reported)
+- [ ] [J+K] Human evaluation for the remaining conditions (write a clarity rubric first: midterm clarity agreement was only r = 0.63)
+- [x] [J] Midterm gallery (`results/gallery/`: one video per concept + a rendered-but-wrong example)
+- [ ] [J+K] Final success/failure gallery across all conditions, incl. where abstract concepts break down
 
 ## Phase 8 — Final report + demo
 - [ ] [J+K] Record a short demo video as backup in case live rendering is slow
@@ -93,5 +98,5 @@ Same code, same storyboards, fixed temperature/seed. Check every run with `--lim
 - [x] Model swap OK with Dr. Zhang (yes, as long as changes aren't too large)
 - [x] Midterm report due **Friday 2026-11-13, midnight**
 - [ ] Final due date? → add here
-- [ ] Is concatenated multi-scene video required for metrics, or per-scene only? (Plan: metrics per scene, demo stitches)
-- [ ] Overlap threshold + what counts as "intentional" overlap — define with a few labeled examples before trusting the metric
+- [x] Metrics per scene; the stitched concept video is for the demo/gallery only
+- [x] Overlap threshold + what counts as "intentional": 15% of the text's area; same group, background axes, and labels inside closed shapes are intentional; curves must actually cross the text. Validated against human clarity ratings (see Phase 5)

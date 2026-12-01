@@ -75,7 +75,8 @@ All metrics are computed per scene, then aggregated by condition × model × tie
 - **Render success rate:** fraction of scenes that render without error within the attempt budget.
 - **First-try success rate:** fraction that render on attempt 1.
 - **Avg repair iterations:** mean number of extra attempts, computed over successful scenes only.
-- **Layout-defect rate:** fraction of *rendered* scenes with ≥1 overlap or off-frame defect, measured at the final attempt.
+- **Layout-defect rate:** fraction of *rendered* scenes with ≥1 overlap or off-frame defect, measured on the final video (the last successful attempt, which may be a layout repair).
+- **Avg layout repairs:** mean number of layout-repair attempts per scene (only `rag_repair_layout` does them).
 - **Error taxonomy** (for failed attempts): `hallucinated_api` (AttributeError/NameError/ImportError on a Manim name), `bad_signature` (TypeError), `latex` (LaTeX compile errors), `timeout`, `syntax`, `other`.
 - **Human ratings:** two separate scores, mathematical correctness and visual clarity. Rendered scenes are rated 1–5 by both raters, blind to condition. **A scene that fails to render scores 0** (decided 2026-11-13), so averages are over all 20 scenes and reflect the whole pipeline. Recorded in `results/human_ratings.csv`; report the mean of both raters per condition/tier, plus inter-rater agreement.
 
@@ -196,13 +197,17 @@ Logs live in `results/logs/<run_id>/<condition>__<model>__<concept>.jsonl` (one 
 - Commit with the human's own git identity (whatever `git config user.name/user.email` says). Don't change it.
 - Commit after each chunk of work, split into small logical commits. **Never push** unless asked.
 
-## Layout checker approach
+## Layout checker (built 2026-12-01)
 
-Instrument the scene rather than analyzing pixels:
-- Patch `Scene.play` / `Scene.wait` (or inject a mixin base class) so that after each animation it snapshots every top-level mobject in `self.mobjects` with its bounding box (`get_left()`, `get_right()`, `get_top()`, `get_bottom()`).
-- **Off-frame:** any bbox extending beyond the frame bounds (with a small margin, e.g. 0.1).
-- **Overlap:** pairwise bbox intersection over the smaller box's area above a threshold (start at 0.15). Ignore intentional containment: a label inside its own shape, objects grouped in the same `VGroup`, and background elements like `NumberPlane`/`Axes` vs. things drawn on them.
-- Write defects to a JSON sidecar that `layout.py` reads back. Defect descriptions go to the LLM in plain language ("the MathTex 'P(A|B)' overlaps the Arrow at step 3; move it up").
+Instruments the scene instead of analyzing pixels:
+- `c2a/layout_probe.py` replaces `python -m manim` in `render.py`: it patches `Scene.play` (which `wait` also calls), records the bounding box of every visible **unit** after each animation, and writes defects to `<media>/<Scene>_layout.json`. It only reads positions, so the video is identical. **Every render in every condition goes through it**, so all conditions get a layout-defect rate (logged as `layout_defects` + `layout_measured`).
+- A **unit** is a text-like mobject as a whole (Text, MathTex, Tex, numbers), or else the first mobject with its own points found by looking through plain groups. Each unit keeps its top-level **owner** (the object added to the scene).
+- `c2a/layout.py` (pure geometry, unit-tested):
+  - **off_frame:** a unit's box goes past x = ±7.11 / y = ±4 by more than 0.1.
+  - **overlap:** text vs. another unit with a *different owner*, covering more than 15% of the text's area. Ignored: same owner (designed groups), background owners (Axes/NumberPlane/NumberLine), text fully inside a closed shape (a label in a box). Open curves, lines and arrows have mostly-empty boxes, so their sampled path must actually pass through the text. Shape-vs-shape overlaps aren't flagged (diagrams overlap on purpose).
+- **Validated** on the 20 human-rated midterm videos (`experiments/measure_layout.py midterm_2026-11-13`): flagged scenes average clarity 3.57 vs. 4.12 unflagged, and 4 of the 6 lowest-clarity videos are caught. It can't see wrong math, low color contrast or uneven sizes, so human clarity ratings stay.
+- **Layout repair** (`rag_repair_layout` only): after a scene renders with defects, `layout.describe` turns them into plain language ("the ParametricFunction runs through the Text 'Dominant Gap'…"), `prompts/layout_repair.md` asks for a fixed file, and it re-renders, up to 2 times (`MAX_LAYOUT_REPAIRS`). A fix that breaks rendering is discarded and the last good render is kept. Logged as `phase="layout"`.
+- Old runs without the probe: `python experiments/measure_layout.py <run_id>` re-measures their final code (dry run, no video) into `results/tables/<run_id>_layout.csv`, which `analyze.py` picks up.
 
 ## Team
 
