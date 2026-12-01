@@ -1,0 +1,109 @@
+% Slide 5 system diagram (final presentation, 2026-12-01).
+% Build: pdflatex system_diagram.tex  -> system_diagram.pdf (PNG made from the PDF).
+% Follows one input ("derivative as slope", scene 2) through the pipeline.
+% Fill colour = status: green done, amber built/being tested, grey dashed planned.
+\documentclass[border=8pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+
+\definecolor{done}{HTML}{E3F1E4}\definecolor{doneE}{HTML}{2E7D32}
+\definecolor{test}{HTML}{FFF1D6}\definecolor{testE}{HTML}{B26A00}
+\definecolor{plan}{HTML}{F2F2F2}\definecolor{planE}{HTML}{8A8A8A}
+\definecolor{repair}{HTML}{D84315}
+\definecolor{ex}{HTML}{1F4E9A}
+
+\begin{document}
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=3pt, align=center, line width=0.9pt,
+              minimum width=3.5cm, minimum height=1.45cm, inner sep=4pt, font=\normalsize},
+  done/.style={box, fill=done, draw=doneE},
+  test/.style={box, fill=test, draw=testE},
+  plan/.style={box, fill=plan, draw=planE, dashed, text=black!70},
+  ex/.style={font=\footnotesize\itshape, text=ex, align=center},
+  arr/.style={-{Stealth[length=2.6mm]}, line width=1.1pt},
+  loop/.style={arr, dashed, draw=repair},
+  planarr/.style={arr, dashed, draw=planE},
+]
+
+% ---------------- row 1: concept -> planner -> storyboard -> codegen
+\node[box, fill=white] (c) at (0,0)
+  {\textbf{Concept}\\[-1pt]{\footnotesize name + one-line description}};
+\node[done] (p) at (4.6,0)
+  {\textbf{1. Planner}\\[-1pt]{\footnotesize Gemini 3.6 Flash}};
+\node[done] (sb) at (9.2,0)
+  {\textbf{Storyboard JSON}\\[-1pt]{\footnotesize 3--4 scenes, cached,}\\[-3pt]{\footnotesize same for every condition}};
+\node[done] (g) at (14.2,0)
+  {\textbf{2. Code generator}\\[-1pt]{\footnotesize Gemini 3.6 Flash}\\[-3pt]{\footnotesize one ManimCE Scene class}};
+
+% optional context for the code generator
+\node[test, minimum width=3.3cm] (fs) at (12.1,3.0)
+  {\textbf{Few-shot}\\[-1pt]{\footnotesize 4 gallery example scenes}};
+\node[test, minimum width=3.3cm] (rag) at (16.3,3.0)
+  {\textbf{RAG retriever}\\[-1pt]{\footnotesize MiniLM, top-6 of}\\[-3pt]{\footnotesize 878 Manim doc chunks}};
+
+% ---------------- row 2 (right to left): render -> layout -> narration -> video
+\node[done] (r) at (14.2,-3.6)
+  {\textbf{3. Render}\\[-1pt]{\footnotesize \texttt{manim -ql} subprocess}\\[-3pt]{\footnotesize 120\,s timeout}};
+\node[plan] (l) at (9.2,-3.6)
+  {\textbf{4. Layout check}\\[-1pt]{\footnotesize overlap / off-frame}\\[-3pt]{\footnotesize from bounding boxes}};
+\node[plan] (n) at (4.6,-3.6)
+  {\textbf{5. Narration}\\[-1pt]{\footnotesize text-to-speech voiceover}};
+\node[box, fill=white] (v) at (0,-3.6)
+  {\textbf{Explainer video}\\[-1pt]{\footnotesize scenes stitched, .mp4}};
+
+% logging
+\node[done, minimum width=4.2cm] (log) at (14.2,-7.0)
+  {\textbf{JSONL log}\\[-1pt]{\footnotesize every LLM call + render attempt}};
+\node[done] (an) at (9.2,-7.0)
+  {\textbf{\texttt{analyze.py}}\\[-1pt]{\footnotesize tables by condition $\times$ tier}};
+
+% ---------------- arrows
+\draw[arr] (c) -- (p);
+\draw[arr] (p) -- (sb);
+\draw[arr] (sb) -- (g);
+\draw[arr, draw=testE] (fs.south) -- (fs.south |- g.north);
+\draw[arr, draw=testE] (rag.south) -- (rag.south |- g.north);
+\draw[arr] (g) -- (r);
+\draw[arr] (r) -- node[above, font=\footnotesize]{renders} (l);
+\draw[arr] (l) -- (n);
+\draw[arr] (n) -- (v);
+\draw[arr] (r) -- (log);
+\draw[arr] (log) -- (an);
+
+% error-repair loop (done): traceback back to the code generator
+\draw[loop] (r.east) -- ++(1.9,0) |- (g.east)
+  node[pos=0.25, right, align=left, font=\footnotesize, text=repair]
+  {\textbf{crash}\\traceback fed back\\$\le 3$ retries};
+
+% layout-repair loop (planned): defect list back to the code generator
+\draw[planarr] (l.north) -- ++(0,1.05) -| ($(g.south west)!0.25!(g.south east)$);
+\node[anchor=north west, font=\footnotesize, text=black!60] at ($(l.north)+(0.12,1.0)$)
+  {defect list in plain words ($\le 2$ retries)};
+
+% ---------------- one input followed through (blue italics)
+\node[ex, below=1mm of c]  {``the derivative as slope''};
+\node[ex, below=1mm of sb] {scene 2: secant line slides\\[-2pt]toward the tangent};
+\node[ex, anchor=north west, align=left] at ($(r.south)+(0.25,-0.3)$)
+  {attempt 1: \texttt{axes.get\_secant\_line()}\\[-1pt]
+   \quad$\to$ does not exist, crash\\[2pt]
+   attempt 2: model writes its own\\[-1pt]
+   \quad helper $\to$ renders};
+
+% ---------------- legend
+\begin{scope}[shift={(-1.6,-6.45)}]
+  \node[anchor=west, font=\small\bfseries] at (0,0.2) {Status};
+  \draw[fill=done, draw=doneE, line width=0.9pt, rounded corners=2pt] (0,-0.55) rectangle ++(0.55,0.4);
+  \node[anchor=west, font=\small] at (0.7,-0.35) {done, measured};
+  \draw[fill=test, draw=testE, line width=0.9pt, rounded corners=2pt] (0,-1.15) rectangle ++(0.55,0.4);
+  \node[anchor=west, font=\small] at (0.7,-0.95) {built, being tested};
+  \draw[fill=plan, draw=planE, dashed, line width=0.9pt, rounded corners=2pt] (0,-1.75) rectangle ++(0.55,0.4);
+  \node[anchor=west, font=\small] at (0.7,-1.55) {planned};
+  \node[anchor=west, font=\small\itshape, text=ex] at (3.9,-0.35) {blue italics:};
+  \node[anchor=west, font=\small\itshape, text=ex] at (3.9,-0.85) {one input followed through};
+\end{scope}
+
+\end{tikzpicture}
+\end{document}
