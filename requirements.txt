@@ -9,6 +9,11 @@ manim-voiceover[gtts]==0.4.0   # narration; gTTS = free Google Translate TTS
 google-genai==3.1.0            # Gemini API client (the closed model)
 openai==3.49.0                 # client for OpenAI-compatible servers (Ollama for the open model)
 
+# Retrieval (RAG): MiniLM embeddings via ONNX, no PyTorch needed
+fastembed==0.9.1
+huggingface-hub==0.36.2        # pinned <1.0: newer versions need click>=8.4, which breaks gTTS
+click==8.1.8                   # gTTS (manim-voiceover) requires click<8.2
+
 # Plumbing
 python-dotenv==1.2.4           # loads API keys from .env
 pydantic==2.14.3               # validates LLM JSON output (storyboards)
@@ -20,6 +25,3 @@ matplotlib==3.11.2
 # Tests
 pytest==9.2.0
 
-# Added later, by whoever builds that part:
-#   RAG (Koray): sentence-transformers, faiss-cpu or chromadb
-#   Open model:  transformers / huggingface_hub
